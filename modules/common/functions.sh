@@ -37,9 +37,12 @@ check_kernel_compat() {
 }
 
 check_psi_nodes() {
-  if [ ! -r "/proc/pressure/cpu" ] || [ ! -w "/proc/pressure/cpu" ]; then
-    abort "err: psi node inaccessible -> /proc/pressure/cpu"
-  fi
+  local node
+  for node in cpu memory io; do
+    if [ ! -r "/proc/pressure/${node}" ] || [ ! -w "/proc/pressure/${node}" ]; then
+      ui_print "warn: psi node inaccessible -> /proc/pressure/${node}"
+    fi
+  done
 }
 
 print_header() {
@@ -73,7 +76,7 @@ extract_services() {
 set_permissions() {
   set_perm_recursive "${MODPATH}" 0 0 0755 0644
   set_perm "${MODPATH}/system/bin/cluxd" 0 0 0755 u:object_r:system_file:s0
-  set_perm "${MODPATH}/service.sh" 0 0 0755 u:object_r:script_exec:s0
+  set_perm "${MODPATH}/service.sh" 0 0 0755 u:object_r:system_file:s0
   set_perm "${MODPATH}/uninstall.sh" 0 0 0755
 }
 
