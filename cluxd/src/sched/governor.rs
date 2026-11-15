@@ -12,7 +12,7 @@ use crate::log;
 use crate::power::budget::{Budget, Reading};
 use crate::power::sensor::{self, Reader};
 use crate::psi::Bus;
-use crate::psi::gauge::{Gauge, Trigger};
+use crate::psi::gauge::{Gauge, Sample, Trigger};
 use crate::sysfs::knob::Knob;
 use crate::sysfs::probe;
 
@@ -53,7 +53,7 @@ static DEBUGFS_TRIED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug)]
 pub struct Governor {
-    gauge: Gauge,
+    gauge: Option<Gauge>,
     knobs: [Knob; 6],
     zone: Reader,
     battery: Reader,
@@ -151,7 +151,7 @@ impl Unit for Governor {
     const FAILED: &'static CStr = c"cpu governor stopped, fault";
 
     fn spawn(_now_us: u64) -> Outcome<Self> {
-        let gauge = Gauge::open(PRESSURE, TRIGGER)?;
+        let gauge = Gauge::open(PRESSURE, TRIGGER).ok();
 
         let knobs = open_knobs();
         if !knobs.iter().any(Knob::present) {
@@ -176,7 +176,7 @@ impl Unit for Governor {
     }
 
     fn watch(&self) -> Option<&Fd> {
-        self.gauge.watch()
+        self.gauge.as_ref().and_then(Gauge::watch)
     }
 
     fn tick(&mut self, now_us: u64, bus: &mut Bus, cause: Cause) -> Outcome<u64> {
@@ -186,7 +186,10 @@ impl Unit for Governor {
             .saturating_mul(2)
             .saturating_add(STALE_SLACK_US);
 
-        let sample = self.gauge.sample(now_us, stale)?;
+        let sample = match self.gauge.as_mut() {
+            Some(gauge) => gauge.sample(now_us, stale)?,
+            None => Sample { level: 0, slope: 0 },
+        };
         bus.cpu = sample.level;
         self.refresh(now_us, bus.plugged);
 
