@@ -9,11 +9,20 @@ use crate::event::slot::{Cause, Unit};
 use crate::psi::Bus;
 use crate::sysfs::knob::Knob;
 
-const TOP_MIN: &CStr = c"/dev/cpuctl/top-app/cpu.uclamp.min";
-const TOP_LATENCY: &CStr = c"/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive";
-const BACKGROUND_MAX: &CStr = c"/dev/cpuctl/background/cpu.uclamp.max";
-const BOOST: &CStr = c"/dev/stune/top-app/schedtune.boost";
-const PREFER_IDLE: &CStr = c"/dev/stune/top-app/schedtune.prefer_idle";
+const TOP_MIN: &[&CStr] = &[
+    c"/dev/cpuctl/top-app/cpu.uclamp.min",
+    c"/sys/fs/cgroup/top-app/cpu.uclamp.min",
+];
+const TOP_LATENCY: &[&CStr] = &[
+    c"/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive",
+    c"/sys/fs/cgroup/top-app/cpu.uclamp.latency_sensitive",
+];
+const BACKGROUND_MAX: &[&CStr] = &[
+    c"/dev/cpuctl/background/cpu.uclamp.max",
+    c"/sys/fs/cgroup/background/cpu.uclamp.max",
+];
+const BOOST: &[&CStr] = &[c"/dev/stune/top-app/schedtune.boost"];
+const PREFER_IDLE: &[&CStr] = &[c"/dev/stune/top-app/schedtune.prefer_idle"];
 
 #[derive(Debug)]
 pub struct Governor {
@@ -24,6 +33,20 @@ pub struct Governor {
     prefer: Knob,
     origin: Origin,
     policy: Policy,
+}
+
+fn first_percent(paths: &[&CStr]) -> Knob {
+    paths
+        .iter()
+        .copied()
+        .map(Knob::percent)
+        .find(Knob::present)
+        .unwrap_or_else(|| {
+            paths
+                .first()
+                .copied()
+                .map_or_else(|| Knob::first(&[]), Knob::percent)
+        })
 }
 
 fn drive(knob: &mut Knob, value: u32) {
@@ -49,11 +72,11 @@ impl Unit for Governor {
     const FAILED: &'static CStr = c"cgroup governor stopped, fault";
 
     fn spawn(_now_us: u64) -> Outcome<Self> {
-        let min = Knob::percent(TOP_MIN);
-        let latency = Knob::open(TOP_LATENCY);
-        let max = Knob::percent(BACKGROUND_MAX);
-        let boost = Knob::open(BOOST);
-        let prefer = Knob::open(PREFER_IDLE);
+        let min = first_percent(TOP_MIN);
+        let latency = Knob::first(TOP_LATENCY);
+        let max = first_percent(BACKGROUND_MAX);
+        let boost = Knob::first(BOOST);
+        let prefer = Knob::first(PREFER_IDLE);
 
         let origin = Origin {
             min: min.origin().unwrap_or(0),
