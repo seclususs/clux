@@ -10,7 +10,7 @@ use crate::automata::dwell::Dwell;
 use crate::automata::fixed::scaled;
 use crate::event::slot::{Cause, Unit};
 use crate::psi::Bus;
-use crate::psi::gauge::{Gauge, Trigger};
+use crate::psi::gauge::{Gauge, Sample, Trigger};
 use crate::sysfs::disk::Disk;
 use crate::sysfs::knob::Knob;
 
@@ -27,7 +27,7 @@ const DEPTH_GAP_US: u64 = 10_000_000;
 
 #[derive(Debug)]
 pub struct Governor {
-    gauge: Gauge,
+    gauge: Option<Gauge>,
     stat: Fd,
     last: Option<Counters>,
     read_ahead: Knob,
@@ -64,7 +64,7 @@ impl Unit for Governor {
     fn spawn(_now_us: u64) -> Outcome<Self> {
         let disk = Disk::find().ok_or(Fault::Absent)?;
         let node = |tail: &[u8]| disk.node(tail).ok_or(Fault::Parse);
-        let gauge = Gauge::open(PRESSURE, TRIGGER)?;
+        let gauge = Gauge::open(PRESSURE, TRIGGER).ok();
 
         let stat_path = node(b"/stat")?;
         let stat = abi::open(stat_path.cstr().ok_or(Fault::Parse)?, Mode::Read)?;
@@ -91,7 +91,7 @@ impl Unit for Governor {
     }
 
     fn watch(&self) -> Option<&Fd> {
-        self.gauge.watch()
+        self.gauge.as_ref().and_then(Gauge::watch)
     }
 
     fn tick(&mut self, now_us: u64, bus: &mut Bus, cause: Cause) -> Outcome<u64> {
@@ -101,7 +101,10 @@ impl Unit for Governor {
             .saturating_mul(2)
             .saturating_add(STALE_SLACK_US);
 
-        let sample = self.gauge.sample(now_us, stale)?;
+        let sample = match self.gauge.as_mut() {
+            Some(gauge) => gauge.sample(now_us, stale)?,
+            None => Sample { level: 0, slope: 0 },
+        };
         bus.io = sample.level;
 
         let now = self.counters()?;
