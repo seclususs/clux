@@ -14,6 +14,7 @@ pub const CAP_ABSOLUTE: u32 = raw::INPUT_ABSOLUTE;
 pub const CAP_CONTACT: u32 = raw::INPUT_CONTACT;
 
 pub fn input_open(path: &CStr) -> Outcome<Fd> {
+    // SAFETY: `path` is a nul-terminated C string
     let fd = unsafe { raw::clux_input_open(path.as_ptr()) };
     check(fd).map(|_| Fd::adopt(fd))
 }

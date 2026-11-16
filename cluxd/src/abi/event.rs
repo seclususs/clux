@@ -34,6 +34,7 @@ impl Epoll {
 
     pub fn wait(&self, out: &mut [Ready], timeout_ms: i32) -> Outcome<usize> {
         let cap = u32::try_from(out.len()).unwrap_or(u32::MAX);
+        // SAFETY: `out` pointer is valid for `cap` elements and `self.0.raw()` is a valid epoll fd
         let got = unsafe { raw::clux_epoll_wait(self.0.raw(), out.as_mut_ptr(), cap, timeout_ms) };
         usize::try_from(check(got)?).map_err(|_| Fault::Parse)
     }

@@ -35,21 +35,25 @@ pub fn now_us() -> u64 {
 }
 
 pub fn prop(key: &CStr, buf: &mut [u8]) -> Outcome<usize> {
+    // SAFETY: `key` is a nul-terminated C string and `buf` is a valid slice
     let got = unsafe { raw::clux_prop_get(key.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
     usize::try_from(check(got)?).map_err(|_| Fault::Parse)
 }
 
 pub fn sink(path: &CStr, cap: u32) -> Outcome<()> {
+    // SAFETY: `path` is a nul-terminated C string
     check(unsafe { raw::clux_log_open(path.as_ptr(), cap) }).map(|_| ())
 }
 
 #[cfg(not(test))]
 pub fn note(level: u32, msg: &CStr) {
+    // SAFETY: `msg` is a nul-terminated C string
     unsafe { raw::clux_log(level, msg.as_ptr()) }
 }
 
 #[cfg(not(test))]
 pub fn note_num(level: u32, msg: &CStr, value: i64) {
+    // SAFETY: `msg` is a nul-terminated C string
     unsafe { raw::clux_log_num(level, msg.as_ptr(), value) }
 }
 

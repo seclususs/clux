@@ -20,11 +20,13 @@ pub fn detach() -> Outcome<()> {
 }
 
 pub fn lock(path: &CStr, wait_ms: u32) -> Outcome<Fd> {
+    // SAFETY: `path` is a nul-terminated C string
     let fd = unsafe { raw::clux_proc_lock(path.as_ptr(), wait_ms) };
     check(fd).map(|_| Fd::adopt(fd))
 }
 
 pub fn journal(node: &CStr, origin: u32) -> Outcome<()> {
+    // SAFETY: `node` is a nul-terminated C string
     unit(unsafe { raw::clux_proc_journal(node.as_ptr(), origin) })
 }
 

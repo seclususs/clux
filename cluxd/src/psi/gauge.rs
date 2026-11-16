@@ -44,7 +44,7 @@ struct Tracker {
 
 impl Gauge {
     pub fn open(path: &CStr, trigger: Trigger) -> Outcome<Self> {
-        let reader = abi::open(path, Mode::Read)?;
+        let reader = abi::open(path, Mode::Read).map_err(|_| Fault::Absent)?;
         let watch = abi::arm(path, trigger.threshold_us, trigger.window_us).ok();
         Ok(Self {
             watch,
