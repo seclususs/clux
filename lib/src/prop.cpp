@@ -5,11 +5,11 @@
 
 #include <string.h>
 
-#if defined(__ANDROID__)
+#ifdef __ANDROID__
 #include <sys/system_properties.h>
 #endif
 
-#if defined(__ANDROID__)
+#ifdef __ANDROID__
 
 namespace
 {

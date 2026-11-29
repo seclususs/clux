@@ -1,7 +1,8 @@
 // Copyright 2026 seclususs
 // SPDX-License-Identifier: GPL-3.0-only
 
-#pragma once
+#ifndef CLUX_BASE_HPP
+#define CLUX_BASE_HPP
 
 #include <errno.h>
 #include <stddef.h>
@@ -77,3 +78,5 @@ template <typename Op>
 }
 
 CLUX_API uint32_t clux_abi(void) noexcept;
+
+#endif

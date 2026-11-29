@@ -1,7 +1,8 @@
 // Copyright 2026 seclususs
 // SPDX-License-Identifier: GPL-3.0-only
 
-#pragma once
+#ifndef CLUX_PROC_HPP
+#define CLUX_PROC_HPP
 
 #include "base.hpp"
 
@@ -21,3 +22,5 @@ CLUX_API int32_t clux_proc_ioprio(void) noexcept;
 CLUX_API int32_t clux_proc_slack(uint64_t nanos) noexcept;
 CLUX_API int32_t clux_proc_lockmem(void) noexcept;
 CLUX_API __attribute__((noreturn)) void clux_proc_abort(void) noexcept;
+
+#endif

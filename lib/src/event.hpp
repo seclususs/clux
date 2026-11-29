@@ -1,7 +1,8 @@
 // Copyright 2026 seclususs
 // SPDX-License-Identifier: GPL-3.0-only
 
-#pragma once
+#ifndef CLUX_EVENT_HPP
+#define CLUX_EVENT_HPP
 
 #include "base.hpp"
 
@@ -33,3 +34,5 @@ CLUX_API int32_t clux_signal_open(void) noexcept;
 CLUX_API int32_t clux_signal_drain(int32_t fd) noexcept;
 
 CLUX_API uint64_t clux_clock_us(void) noexcept;
+
+#endif

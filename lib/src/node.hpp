@@ -1,7 +1,8 @@
 // Copyright 2026 seclususs
 // SPDX-License-Identifier: GPL-3.0-only
 
-#pragma once
+#ifndef CLUX_NODE_HPP
+#define CLUX_NODE_HPP
 
 #include "base.hpp"
 
@@ -34,3 +35,5 @@ CLUX_API int32_t clux_node_scan(const char *dir, void *buf, size_t cap) noexcept
 CLUX_API int32_t clux_node_debugfs(void) noexcept;
 CLUX_API int32_t clux_node_devno(const char *path, uint32_t *major_out,
                                  uint32_t *minor_out) noexcept;
+
+#endif
