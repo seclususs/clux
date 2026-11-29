@@ -114,7 +114,9 @@ impl Governors {
         self.touch.pump(epoll, now_us, bus, Cause::Timer);
         self.charger.pump(epoll, now_us, bus, Cause::Timer);
         self.block.pump(epoll, now_us, bus, Cause::Timer);
-        self.sched.pump(epoll, now_us, bus, nudge);
+        if let Some(cause) = follow_up(wake.fired(self.sched.token()), nudge) {
+            self.sched.pump(epoll, now_us, bus, cause);
+        }
         self.cpufreq.pump(epoll, now_us, bus, nudge);
         self.rcu.pump(epoll, now_us, bus, nudge);
         self.net.pump(epoll, now_us, bus, Cause::Timer);
@@ -151,6 +153,10 @@ const fn interaction(before_us: u64, after_us: u64, now_us: u64) -> Cause {
     } else {
         Cause::Timer
     }
+}
+
+const fn follow_up(routed: bool, nudge: Cause) -> Option<Cause> {
+    if routed { None } else { Some(nudge) }
 }
 
 fn route<U: Unit>(slot: &mut Slot<U>, wake: Wake, epoll: &Epoll, now_us: u64, bus: &mut Bus) {
@@ -279,5 +285,13 @@ mod tests {
             MAX_WAIT_MS,
             "long backoff must not stretch the wait past the cap"
         );
+    }
+
+    #[test]
+    fn routed_unit_is_not_pumped_twice_on_nudge() {
+        assert_eq!(follow_up(true, Cause::Trigger), None);
+        assert_eq!(follow_up(true, Cause::Timer), None);
+        assert_eq!(follow_up(false, Cause::Trigger), Some(Cause::Trigger));
+        assert_eq!(follow_up(false, Cause::Timer), Some(Cause::Timer));
     }
 }

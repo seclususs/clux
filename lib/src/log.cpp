@@ -28,6 +28,7 @@ constexpr size_t BACKUP_CAP = PATH_CAP + 4;
 constexpr uint32_t SINK_MIN = 4096;
 constexpr uint32_t SINK_MAX = 1048576;
 constexpr mode_t SINK_MODE = 0600;
+constexpr int STD_FDS = 3;
 constexpr char LEVEL_MARKS[] = {'D', 'I', 'W', 'E'};
 constexpr int64_t SECONDS_PER_DAY = 86400;
 
@@ -133,6 +134,11 @@ int32_t claim(const char *path, int extra, size_t &size) noexcept
     }
 
     size = static_cast<size_t>(st.st_size);
+    if (fd.get() < STD_FDS) {
+        const int moved = ::fcntl(fd.get(), F_DUPFD_CLOEXEC, STD_FDS);
+        return moved < 0 ? clux::fail() : moved;
+    }
+
     return fd.release();
 }
 

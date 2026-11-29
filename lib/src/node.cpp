@@ -143,7 +143,11 @@ CLUX_API int32_t clux_node_read(int32_t fd, void *buf, size_t cap) noexcept
         return -EINVAL;
     }
 
-    const ssize_t got = clux::retry([&] { return ::pread(fd, buf, cap, 0); });
+    ssize_t got = clux::retry([&] { return ::pread(fd, buf, cap, 0); });
+    if (got < 0 && errno == ESPIPE) {
+        got = clux::retry([&] { return ::read(fd, buf, cap); });
+    }
+
     return got < 0 ? clux::fail() : static_cast<int32_t>(got);
 }
 
@@ -153,7 +157,11 @@ CLUX_API int32_t clux_node_write(int32_t fd, const void *buf, size_t len) noexce
         return -EINVAL;
     }
 
-    const ssize_t done = clux::retry([&] { return ::pwrite(fd, buf, len, 0); });
+    ssize_t done = clux::retry([&] { return ::pwrite(fd, buf, len, 0); });
+    if (done < 0 && errno == ESPIPE) {
+        done = clux::retry([&] { return ::write(fd, buf, len); });
+    }
+
     return done < 0 ? clux::fail() : static_cast<int32_t>(done);
 }
 

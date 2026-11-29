@@ -7,7 +7,7 @@ use crate::abi::{self, Fd, Mode};
 use crate::sysfs::lexer;
 
 const READ_CAP: usize = 24;
-const MILLI_FLOOR: u64 = 1000;
+const DEGREE_CEILING: u64 = 150;
 
 #[derive(Debug)]
 pub struct Reader {
@@ -33,7 +33,7 @@ impl Reader {
 }
 
 pub fn from_milli(raw: i64) -> i32 {
-    let scaled = if raw.unsigned_abs() >= MILLI_FLOOR {
+    let scaled = if raw.unsigned_abs() > DEGREE_CEILING {
         raw / 100
     } else {
         raw.saturating_mul(10)
@@ -58,6 +58,8 @@ mod tests {
         assert_eq!(from_milli(45_000), 450);
         assert_eq!(from_milli(-5_000), -50);
         assert_eq!(from_milli(5_000), 50);
+        assert_eq!(from_milli(500), 5);
+        assert_eq!(from_milli(-500), -5);
         assert_eq!(from_milli(38), 380);
         assert_eq!(from_milli(0), 0);
     }
