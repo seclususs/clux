@@ -15,16 +15,10 @@ pub enum Source {
     DrmEnabled,
 }
 
-pub const fn lit(source: Source, level: u64) -> bool {
+pub fn lit(source: Source, text: &[u8]) -> Option<bool> {
     match source {
-        Source::Backlight | Source::DrmDpms | Source::DrmEnabled => level > 0,
-        Source::Blank => level == 0,
-    }
-}
-
-pub fn parse_lit(source: Source, text: &[u8]) -> Option<bool> {
-    match source {
-        Source::Backlight | Source::Blank => lexer::uint(text).map(|level| lit(source, level)),
+        Source::Backlight => lexer::uint(text).map(|level| level > 0),
+        Source::Blank => lexer::uint(text).map(|level| level == 0),
         Source::DrmDpms => match text.trim_ascii() {
             b"On" => Some(true),
             b"Standby" | b"Suspend" | b"Off" => Some(false),
@@ -55,17 +49,31 @@ mod tests {
 
     #[test]
     fn a_backlight_above_zero_means_the_panel_is_lit() {
-        assert!(lit(Source::Backlight, 1), "dimmest level");
-        assert!(lit(Source::Backlight, 255), "full level");
-        assert!(!lit(Source::Backlight, 0), "backlight off");
+        assert_eq!(lit(Source::Backlight, b"1\n"), Some(true), "dimmest level");
+        assert_eq!(lit(Source::Backlight, b"255\n"), Some(true), "full level");
+        assert_eq!(lit(Source::Backlight, b"0\n"), Some(false), "backlight off");
+        assert_eq!(lit(Source::Backlight, b""), None, "empty backlight");
     }
 
     #[test]
     fn only_the_unblanked_level_means_the_panel_is_lit() {
-        assert!(lit(Source::Blank, 0), "FB_BLANK_UNBLANK");
-        for level in 1..=4 {
-            assert!(!lit(Source::Blank, level), "blank level {level}");
+        assert_eq!(lit(Source::Blank, b"0\n"), Some(true), "FB_BLANK_UNBLANK");
+        for level in [b"1\n", b"2\n", b"3\n", b"4\n"] {
+            assert_eq!(lit(Source::Blank, level), Some(false), "blanked level");
         }
+        assert_eq!(lit(Source::Blank, b""), None, "empty blank");
+    }
+
+    #[test]
+    fn drm_dpms_and_enabled_states_are_parsed() {
+        assert_eq!(lit(Source::DrmDpms, b"On\n"), Some(true));
+        assert_eq!(lit(Source::DrmDpms, b"Off\n"), Some(false));
+        assert_eq!(lit(Source::DrmDpms, b"Standby\n"), Some(false));
+        assert_eq!(lit(Source::DrmDpms, b"Suspend\n"), Some(false));
+        assert_eq!(lit(Source::DrmDpms, b"bad\n"), None);
+        assert_eq!(lit(Source::DrmEnabled, b"enabled\n"), Some(true));
+        assert_eq!(lit(Source::DrmEnabled, b"disabled\n"), Some(false));
+        assert_eq!(lit(Source::DrmEnabled, b""), None);
     }
 
     #[test]
@@ -80,22 +88,5 @@ mod tests {
             next_us(Screen::Off) <= next_us(Screen::On),
             "waking must be noticed quickly"
         );
-    }
-
-    #[test]
-    fn drm_and_led_sysfs_states_are_parsed() {
-        assert_eq!(parse_lit(Source::Backlight, b"128\n"), Some(true));
-        assert_eq!(parse_lit(Source::Backlight, b"0\n"), Some(false));
-        assert_eq!(parse_lit(Source::Blank, b"0\n"), Some(true));
-        assert_eq!(parse_lit(Source::Blank, b"1\n"), Some(false));
-        assert_eq!(parse_lit(Source::Blank, b""), None);
-        assert_eq!(parse_lit(Source::DrmDpms, b"On\n"), Some(true));
-        assert_eq!(parse_lit(Source::DrmDpms, b"Off\n"), Some(false));
-        assert_eq!(parse_lit(Source::DrmDpms, b"Standby\n"), Some(false));
-        assert_eq!(parse_lit(Source::DrmDpms, b"Suspend\n"), Some(false));
-        assert_eq!(parse_lit(Source::DrmDpms, b"bad\n"), None);
-        assert_eq!(parse_lit(Source::DrmEnabled, b"enabled\n"), Some(true));
-        assert_eq!(parse_lit(Source::DrmEnabled, b"disabled\n"), Some(false));
-        assert_eq!(parse_lit(Source::DrmEnabled, b""), None);
     }
 }

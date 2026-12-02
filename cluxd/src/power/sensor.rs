@@ -9,24 +9,45 @@ use crate::sysfs::lexer;
 const READ_CAP: usize = 24;
 const DEGREE_CEILING: u64 = 150;
 
+#[derive(Clone, Copy, Debug, Default)]
+enum Scale {
+    #[default]
+    Whole,
+    Milli,
+}
+
+impl Scale {
+    fn deci(&mut self, raw: i64) -> i32 {
+        if raw.unsigned_abs() > DEGREE_CEILING {
+            *self = Self::Milli;
+        }
+
+        let scaled = match self {
+            Self::Milli => raw / 100,
+            Self::Whole => raw.saturating_mul(10),
+        };
+        clip(scaled)
+    }
+}
+
 #[derive(Debug)]
 pub struct Reader {
     node: Option<Fd>,
-    milli: bool,
+    scale: Scale,
 }
 
 impl Reader {
     pub fn open(path: &CStr) -> Self {
         Self {
             node: abi::open(path, Mode::Read).ok(),
-            milli: false,
+            scale: Scale::default(),
         }
     }
 
     pub const fn absent() -> Self {
         Self {
             node: None,
-            milli: false,
+            scale: Scale::Whole,
         }
     }
 
@@ -38,29 +59,8 @@ impl Reader {
 
     pub fn read_deci(&mut self) -> Option<i32> {
         let raw = self.read()?;
-        Some(scale(&mut self.milli, raw))
+        Some(self.scale.deci(raw))
     }
-}
-
-pub fn scale(milli: &mut bool, raw: i64) -> i32 {
-    if raw.unsigned_abs() > DEGREE_CEILING {
-        *milli = true;
-    }
-
-    if *milli {
-        clip(raw / 100)
-    } else {
-        from_milli(raw)
-    }
-}
-
-pub fn from_milli(raw: i64) -> i32 {
-    let scaled = if raw.unsigned_abs() > DEGREE_CEILING {
-        raw / 100
-    } else {
-        raw.saturating_mul(10)
-    };
-    clip(scaled)
 }
 
 pub fn from_deci(raw: i64) -> i32 {
@@ -77,13 +77,14 @@ mod tests {
 
     #[test]
     fn zone_units_follow_the_thermal_abi() {
-        assert_eq!(from_milli(45_000), 450);
-        assert_eq!(from_milli(-5_000), -50);
-        assert_eq!(from_milli(5_000), 50);
-        assert_eq!(from_milli(500), 5);
-        assert_eq!(from_milli(-500), -5);
-        assert_eq!(from_milli(38), 380);
-        assert_eq!(from_milli(0), 0);
+        assert_eq!(Scale::default().deci(45_000), 450);
+        assert_eq!(Scale::default().deci(-5_000), -50);
+        assert_eq!(Scale::default().deci(5_000), 50);
+        assert_eq!(Scale::default().deci(500), 5);
+        assert_eq!(Scale::default().deci(-500), -5);
+        assert_eq!(Scale::default().deci(38), 380);
+        assert_eq!(Scale::default().deci(-20), -200);
+        assert_eq!(Scale::default().deci(0), 0);
     }
 
     #[test]
@@ -95,14 +96,13 @@ mod tests {
 
     #[test]
     fn latched_millidegree_reader_avoids_cold_discontinuity() {
-        let mut milli = false;
-        assert_eq!(scale(&mut milli, 46_400), 464);
-        assert!(milli);
-        assert_eq!(scale(&mut milli, 150), 1);
-        assert_eq!(scale(&mut milli, 100), 1);
+        let mut scale = Scale::default();
+        assert_eq!(scale.deci(46_400), 464);
+        assert_eq!(scale.deci(150), 1);
+        assert_eq!(scale.deci(-500), -5);
 
-        let mut whole = false;
-        assert_eq!(scale(&mut whole, 38), 380);
-        assert!(!whole);
+        let mut whole = Scale::default();
+        assert_eq!(whole.deci(38), 380);
+        assert_eq!(whole.deci(150), 1_500);
     }
 }

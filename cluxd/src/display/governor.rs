@@ -18,13 +18,14 @@ const READ_CAP: usize = 16;
 const PANELS: usize = 4;
 
 type Panels = [Option<Fd>; PANELS];
+type Filter = fn(&[u8]) -> bool;
 
 struct Probe {
     dir: &'static CStr,
     prefix: &'static [u8],
     suffix: &'static [u8],
     source: Source,
-    keep: fn(&[u8]) -> bool,
+    keep: Option<Filter>,
 }
 
 const PROBES: [Probe; 4] = [
@@ -33,28 +34,28 @@ const PROBES: [Probe; 4] = [
         prefix: b"/sys/class/backlight/",
         suffix: b"/brightness",
         source: Source::Backlight,
-        keep: any_name,
+        keep: None,
     },
     Probe {
         dir: LEDS,
         prefix: b"/sys/class/leds/",
         suffix: b"/brightness",
         source: Source::Backlight,
-        keep: is_display_led,
+        keep: Some(is_display_led),
     },
     Probe {
         dir: DRM,
         prefix: b"/sys/class/drm/",
         suffix: b"/dpms",
         source: Source::DrmDpms,
-        keep: is_drm_connector,
+        keep: Some(is_drm_connector),
     },
     Probe {
         dir: DRM,
         prefix: b"/sys/class/drm/",
         suffix: b"/enabled",
         source: Source::DrmEnabled,
-        keep: is_drm_connector,
+        keep: Some(is_drm_connector),
     },
 ];
 
@@ -64,10 +65,10 @@ pub struct Governor {
     panels: Panels,
 }
 
-fn state(fd: &Fd, source: Source) -> Option<bool> {
+fn is_lit(fd: &Fd, source: Source) -> Option<bool> {
     let mut buf = [0_u8; READ_CAP];
     let got = fd.read(&mut buf).ok()?;
-    policy::parse_lit(source, buf.get(..got)?)
+    policy::lit(source, buf.get(..got)?)
 }
 
 fn open_panel(prefix: &[u8], name: &[u8], suffix: &[u8], source: Source) -> Option<Fd> {
@@ -75,7 +76,7 @@ fn open_panel(prefix: &[u8], name: &[u8], suffix: &[u8], source: Source) -> Opti
 
     abi::open(path.cstr()?, Mode::Read)
         .ok()
-        .filter(|fd| state(fd, source).is_some())
+        .filter(|fd| is_lit(fd, source).is_some())
 }
 
 fn scan_panels(probe: &Probe) -> Panels {
@@ -91,7 +92,7 @@ fn scan_panels(probe: &Probe) -> Panels {
 
     let found = listed
         .split(|&byte| byte == 0)
-        .filter(|name| !name.is_empty() && (probe.keep)(name))
+        .filter(|name| !name.is_empty() && probe.keep.is_none_or(|keep| keep(name)))
         .filter_map(|name| open_panel(probe.prefix, name, probe.suffix, probe.source));
 
     for (slot, fd) in panels.iter_mut().zip(found) {
@@ -99,10 +100,6 @@ fn scan_panels(probe: &Probe) -> Panels {
     }
 
     panels
-}
-
-const fn any_name(_name: &[u8]) -> bool {
-    true
 }
 
 fn is_display_led(name: &[u8]) -> bool {
@@ -123,7 +120,7 @@ fn is_drm_connector(name: &[u8]) -> bool {
 fn blank() -> Option<Fd> {
     abi::open(BLANK, Mode::Read)
         .ok()
-        .filter(|fd| state(fd, Source::Blank).is_some())
+        .filter(|fd| is_lit(fd, Source::Blank).is_some())
 }
 
 impl Unit for Governor {
@@ -160,7 +157,7 @@ impl Unit for Governor {
             .panels
             .iter()
             .flatten()
-            .filter_map(|fd| state(fd, self.source))
+            .filter_map(|fd| is_lit(fd, self.source))
         {
             readable = true;
             lit |= on;
