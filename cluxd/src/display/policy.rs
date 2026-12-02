@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::psi::Screen;
+use crate::sysfs::lexer;
 
 const LIT_INTERVAL_US: u64 = 2_000_000;
 const DARK_INTERVAL_US: u64 = 1_000_000;
@@ -10,12 +11,30 @@ const DARK_INTERVAL_US: u64 = 1_000_000;
 pub enum Source {
     Backlight,
     Blank,
+    DrmDpms,
+    DrmEnabled,
 }
 
 pub const fn lit(source: Source, level: u64) -> bool {
     match source {
-        Source::Backlight => level > 0,
+        Source::Backlight | Source::DrmDpms | Source::DrmEnabled => level > 0,
         Source::Blank => level == 0,
+    }
+}
+
+pub fn parse_lit(source: Source, text: &[u8]) -> Option<bool> {
+    match source {
+        Source::Backlight | Source::Blank => lexer::uint(text).map(|level| lit(source, level)),
+        Source::DrmDpms => match text.trim_ascii() {
+            b"On" => Some(true),
+            b"Standby" | b"Suspend" | b"Off" => Some(false),
+            _ => None,
+        },
+        Source::DrmEnabled => match text.trim_ascii() {
+            b"enabled" => Some(true),
+            b"disabled" => Some(false),
+            _ => None,
+        },
     }
 }
 
@@ -61,5 +80,22 @@ mod tests {
             next_us(Screen::Off) <= next_us(Screen::On),
             "waking must be noticed quickly"
         );
+    }
+
+    #[test]
+    fn drm_and_led_sysfs_states_are_parsed() {
+        assert_eq!(parse_lit(Source::Backlight, b"128\n"), Some(true));
+        assert_eq!(parse_lit(Source::Backlight, b"0\n"), Some(false));
+        assert_eq!(parse_lit(Source::Blank, b"0\n"), Some(true));
+        assert_eq!(parse_lit(Source::Blank, b"1\n"), Some(false));
+        assert_eq!(parse_lit(Source::Blank, b""), None);
+        assert_eq!(parse_lit(Source::DrmDpms, b"On\n"), Some(true));
+        assert_eq!(parse_lit(Source::DrmDpms, b"Off\n"), Some(false));
+        assert_eq!(parse_lit(Source::DrmDpms, b"Standby\n"), Some(false));
+        assert_eq!(parse_lit(Source::DrmDpms, b"Suspend\n"), Some(false));
+        assert_eq!(parse_lit(Source::DrmDpms, b"bad\n"), None);
+        assert_eq!(parse_lit(Source::DrmEnabled, b"enabled\n"), Some(true));
+        assert_eq!(parse_lit(Source::DrmEnabled, b"disabled\n"), Some(false));
+        assert_eq!(parse_lit(Source::DrmEnabled, b""), None);
     }
 }

@@ -3,7 +3,7 @@
 
 use core::ffi::CStr;
 
-use super::fault::{Fault, Outcome, check};
+use super::fault::{Outcome, check};
 use super::node::Fd;
 use super::raw;
 
@@ -24,5 +24,5 @@ pub fn input_caps(fd: &Fd) -> Outcome<u32> {
 }
 
 pub fn input_drain(fd: &Fd) -> Outcome<u32> {
-    check(raw::clux_input_drain(fd.raw())).map_err(|_| Fault::Parse)
+    check(raw::clux_input_drain(fd.raw()))
 }

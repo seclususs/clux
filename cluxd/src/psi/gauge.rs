@@ -14,6 +14,24 @@ const FULL_SCALE: u32 = 1000;
 const ATTACK: u32 = 2;
 const RELEASE: u32 = 8;
 const SNAP: u32 = 250;
+const ZERO_SAMPLE: Sample = Sample { level: 0, slope: 0 };
+
+fn step_slot<T>(
+    slot: &mut Option<T>,
+    poll: impl FnOnce(&mut T) -> Outcome<Sample>,
+) -> Outcome<Sample> {
+    let Some(gauge) = slot.as_mut() else {
+        return Ok(ZERO_SAMPLE);
+    };
+    match poll(gauge) {
+        Ok(sample) => Ok(sample),
+        Err(fault) if fault.fatal() => {
+            *slot = None;
+            Ok(ZERO_SAMPLE)
+        }
+        Err(fault) => Err(fault),
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Trigger {
@@ -45,6 +63,8 @@ struct Tracker {
 impl Gauge {
     pub fn open(path: &CStr, trigger: Trigger) -> Outcome<Self> {
         let reader = abi::open(path, Mode::Read).map_err(|_| Fault::Absent)?;
+        let mut probe = [0_u8; READ_CAP];
+        let _ = reader.read(&mut probe).map_err(|_| Fault::Absent)?;
         let watch = abi::arm(path, trigger.threshold_us, trigger.window_us).ok();
         Ok(Self {
             watch,
@@ -63,6 +83,10 @@ impl Gauge {
         let text = buf.get(..got).ok_or(Fault::Parse)?;
 
         self.tracker.observe(text, now_us, stale_us)
+    }
+
+    pub fn sample_or_drop(slot: &mut Option<Self>, now_us: u64, stale_us: u64) -> Outcome<Sample> {
+        step_slot(slot, |gauge| gauge.sample(now_us, stale_us))
     }
 }
 
@@ -228,5 +252,52 @@ mod tests {
 
         let no_total = tracker.observe(b"some avg10=1.00\n", 11 * SECOND_US, STALE_US);
         assert_eq!(no_total, Err(Fault::Parse));
+    }
+
+    #[test]
+    fn sample_or_drop_retires_only_fatal_faults() {
+        let mut absent_slot: Option<()> = None;
+        let mut polled = false;
+        assert_eq!(
+            step_slot(&mut absent_slot, |()| {
+                polled = true;
+                Err(Fault::Absent)
+            }),
+            Ok(ZERO_SAMPLE)
+        );
+        assert!(!polled);
+
+        let ok = Sample {
+            level: 42,
+            slope: -3,
+        };
+        let mut slot = Some(());
+        assert_eq!(step_slot(&mut slot, |()| Ok(ok)), Ok(ok));
+        assert!(slot.is_some());
+
+        assert_eq!(
+            step_slot(&mut slot, |()| Err(Fault::errno(-11))),
+            Err(Fault::Errno(11))
+        );
+        assert!(slot.is_some());
+
+        assert_eq!(
+            step_slot(&mut slot, |()| Err(Fault::Parse)),
+            Err(Fault::Parse)
+        );
+        assert!(slot.is_some());
+
+        assert_eq!(
+            step_slot(&mut slot, |()| Err(Fault::errno(-95))),
+            Ok(ZERO_SAMPLE)
+        );
+        assert!(slot.is_none());
+
+        let mut absent = Some(());
+        assert_eq!(
+            step_slot(&mut absent, |()| Err(Fault::Absent)),
+            Ok(ZERO_SAMPLE)
+        );
+        assert!(absent.is_none());
     }
 }

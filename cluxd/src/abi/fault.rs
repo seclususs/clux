@@ -34,6 +34,10 @@ impl Fault {
         matches!(self, Self::Errno(EWOULDBLOCK))
     }
 
+    pub const fn missing(self) -> bool {
+        matches!(self, Self::Errno(ENOENT))
+    }
+
     pub fn code(self) -> i64 {
         match self {
             Self::Errno(value) => i64::from(value),
@@ -90,5 +94,12 @@ mod tests {
         assert_eq!(Fault::errno(-EOPNOTSUPP).code(), 95, "errno code");
         assert_eq!(Fault::Parse.code(), -1, "parse marker");
         assert_eq!(Fault::Absent.code(), -2, "absent marker");
+    }
+
+    #[test]
+    fn missing_detects_enoent_only() {
+        assert!(Fault::errno(-ENOENT).missing());
+        assert!(!Fault::errno(-EPERM).missing());
+        assert!(!Fault::Absent.missing());
     }
 }

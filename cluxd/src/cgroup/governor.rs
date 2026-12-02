@@ -41,12 +41,7 @@ fn first_percent(paths: &[&CStr]) -> Knob {
         .copied()
         .map(Knob::percent)
         .find(Knob::present)
-        .unwrap_or_else(|| {
-            paths
-                .first()
-                .copied()
-                .map_or_else(|| Knob::first(&[]), Knob::percent)
-        })
+        .unwrap_or_else(|| Knob::first(&[]))
 }
 
 fn drive(knob: &mut Knob, value: u32) {

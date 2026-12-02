@@ -10,7 +10,7 @@ use crate::automata::dwell::Dwell;
 use crate::automata::fixed::scaled;
 use crate::event::slot::{Cause, Unit};
 use crate::psi::Bus;
-use crate::psi::gauge::{Gauge, Sample, Trigger};
+use crate::psi::gauge::{Gauge, Trigger};
 use crate::sysfs::disk::Disk;
 use crate::sysfs::knob::Knob;
 
@@ -29,6 +29,7 @@ const DEPTH_GAP_US: u64 = 10_000_000;
 pub struct Governor {
     gauge: Option<Gauge>,
     stat: Fd,
+    top_stat: Option<Fd>,
     last: Option<Counters>,
     read_ahead: Knob,
     depth: Knob,
@@ -40,11 +41,25 @@ fn depth_for(origin: u32, share: u32) -> u32 {
     scaled(origin, share).max(MIN_DEPTH.min(origin))
 }
 
+fn read_counters(fd: &Fd) -> Outcome<Counters> {
+    let mut buf = [0_u8; STAT_CAP];
+    let got = fd.read(&mut buf)?;
+    buf.get(..got).and_then(stat::parse).ok_or(Fault::Parse)
+}
+
 impl Governor {
     fn counters(&self) -> Outcome<Counters> {
-        let mut buf = [0_u8; STAT_CAP];
-        let got = self.stat.read(&mut buf)?;
-        buf.get(..got).and_then(stat::parse).ok_or(Fault::Parse)
+        let low = read_counters(&self.stat)?;
+        if low != Counters::default() {
+            return Ok(low);
+        }
+
+        Ok(self
+            .top_stat
+            .as_ref()
+            .and_then(|fd| read_counters(fd).ok())
+            .filter(|top| *top != Counters::default())
+            .unwrap_or(low))
     }
 
     fn apply(&mut self, plan: Plan, now_us: u64) {
@@ -68,6 +83,10 @@ impl Unit for Governor {
 
         let stat_path = node(b"/stat")?;
         let stat = abi::open(stat_path.cstr().ok_or(Fault::Parse)?, Mode::Read)?;
+        let top_stat = disk
+            .lead(b"/stat")
+            .filter(|path| path.bytes() != stat_path.bytes())
+            .and_then(|path| path.cstr().and_then(|c| abi::open(c, Mode::Read).ok()));
 
         let ahead_path = disk.lead(b"/queue/read_ahead_kb").ok_or(Fault::Parse)?;
         let depth_path = node(b"/queue/nr_requests")?;
@@ -82,6 +101,7 @@ impl Unit for Governor {
         Ok(Self {
             gauge,
             stat,
+            top_stat,
             last: None,
             read_ahead,
             depth,
@@ -101,10 +121,7 @@ impl Unit for Governor {
             .saturating_mul(2)
             .saturating_add(STALE_SLACK_US);
 
-        let sample = match self.gauge.as_mut() {
-            Some(gauge) => gauge.sample(now_us, stale)?,
-            None => Sample { level: 0, slope: 0 },
-        };
+        let sample = Gauge::sample_or_drop(&mut self.gauge, now_us, stale)?;
         bus.io = sample.level;
 
         let now = self.counters()?;

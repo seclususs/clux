@@ -58,9 +58,29 @@ impl Unit for Governor {
 
     fn tick(&mut self, now_us: u64, bus: &mut Bus, _cause: Cause) -> Outcome<u64> {
         let mut seen = 0_u32;
+        let mut active = false;
+        let mut last_fatal = None;
 
-        for fd in self.devices.iter().flatten() {
-            seen = seen.saturating_add(abi::input_drain(fd)?);
+        for slot in &mut self.devices {
+            let Some(fd) = slot.as_ref() else {
+                continue;
+            };
+            match abi::input_drain(fd) {
+                Ok(count) => {
+                    seen = seen.saturating_add(count);
+                    active = true;
+                }
+                Err(fault) if fault.fatal() => {
+                    let _ = self.mux.del(fd);
+                    *slot = None;
+                    last_fatal = Some(fault);
+                }
+                Err(fault) => return Err(fault),
+            }
+        }
+
+        if !active {
+            return Err(last_fatal.unwrap_or(Fault::Absent));
         }
 
         if seen > 0 {

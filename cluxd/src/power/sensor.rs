@@ -12,23 +12,45 @@ const DEGREE_CEILING: u64 = 150;
 #[derive(Debug)]
 pub struct Reader {
     node: Option<Fd>,
+    milli: bool,
 }
 
 impl Reader {
     pub fn open(path: &CStr) -> Self {
         Self {
             node: abi::open(path, Mode::Read).ok(),
+            milli: false,
         }
     }
 
     pub const fn absent() -> Self {
-        Self { node: None }
+        Self {
+            node: None,
+            milli: false,
+        }
     }
 
     pub fn read(&self) -> Option<i64> {
         let mut buf = [0_u8; READ_CAP];
         let got = self.node.as_ref()?.read(&mut buf).ok()?;
         lexer::int(buf.get(..got)?)
+    }
+
+    pub fn read_deci(&mut self) -> Option<i32> {
+        let raw = self.read()?;
+        Some(scale(&mut self.milli, raw))
+    }
+}
+
+pub fn scale(milli: &mut bool, raw: i64) -> i32 {
+    if raw.unsigned_abs() > DEGREE_CEILING {
+        *milli = true;
+    }
+
+    if *milli {
+        clip(raw / 100)
+    } else {
+        from_milli(raw)
     }
 }
 
@@ -69,5 +91,18 @@ mod tests {
         assert_eq!(from_deci(352), 352);
         assert_eq!(from_deci(i64::MAX), i32::MAX);
         assert_eq!(from_deci(i64::MIN), i32::MIN);
+    }
+
+    #[test]
+    fn latched_millidegree_reader_avoids_cold_discontinuity() {
+        let mut milli = false;
+        assert_eq!(scale(&mut milli, 46_400), 464);
+        assert!(milli);
+        assert_eq!(scale(&mut milli, 150), 1);
+        assert_eq!(scale(&mut milli, 100), 1);
+
+        let mut whole = false;
+        assert_eq!(scale(&mut whole, 38), 380);
+        assert!(!whole);
     }
 }

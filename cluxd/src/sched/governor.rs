@@ -12,7 +12,7 @@ use crate::log;
 use crate::power::budget::{Budget, Reading};
 use crate::power::sensor::{self, Reader};
 use crate::psi::Bus;
-use crate::psi::gauge::{Gauge, Sample, Trigger};
+use crate::psi::gauge::{Gauge, Trigger};
 use crate::sysfs::knob::Knob;
 use crate::sysfs::probe;
 
@@ -90,7 +90,7 @@ fn mount_debugfs() -> bool {
 
 impl Governor {
     fn refresh(&mut self, now_us: u64, plugged: bool) {
-        let cpu = self.zone.read().map(sensor::from_milli);
+        let cpu = self.zone.read_deci();
 
         let due = self
             .polled
@@ -186,10 +186,7 @@ impl Unit for Governor {
             .saturating_mul(2)
             .saturating_add(STALE_SLACK_US);
 
-        let sample = match self.gauge.as_mut() {
-            Some(gauge) => gauge.sample(now_us, stale)?,
-            None => Sample { level: 0, slope: 0 },
-        };
+        let sample = Gauge::sample_or_drop(&mut self.gauge, now_us, stale)?;
         bus.cpu = sample.level;
         self.refresh(now_us, bus.plugged);
 

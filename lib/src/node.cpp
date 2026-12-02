@@ -145,6 +145,7 @@ CLUX_API int32_t clux_node_read(int32_t fd, void *buf, size_t cap) noexcept
 
     ssize_t got = clux::retry([&] { return ::pread(fd, buf, cap, 0); });
     if (got < 0 && errno == ESPIPE) {
+        (void)::lseek(fd, 0, SEEK_SET);
         got = clux::retry([&] { return ::read(fd, buf, cap); });
     }
 

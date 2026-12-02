@@ -34,20 +34,22 @@ fn is_policy(name: &[u8]) -> bool {
         .is_some_and(|rest| !rest.is_empty() && rest.iter().all(u8::is_ascii_digit))
 }
 
-fn tunable(policy: &[u8], leaf: &[u8]) -> Option<Knob> {
+fn tunable(policy: &[u8], gov: &[u8], leaf: &[u8]) -> Option<Knob> {
     let path = Path::<96>::new()
         .push(b"/sys/devices/system/cpu/cpufreq/")?
         .push(policy)?
-        .push(b"/schedutil/")?
+        .push(b"/")?
+        .push(gov)?
+        .push(b"/")?
         .push(leaf)?;
 
     let knob = Knob::open(path.cstr()?);
     (knob.present() && knob.origin().is_some()).then_some(knob)
 }
 
-fn cluster(policy: &[u8]) -> Option<Cluster> {
-    if let Some(up) = tunable(policy, b"up_rate_limit_us")
-        && let Some(down) = tunable(policy, b"down_rate_limit_us")
+fn from_gov(policy: &[u8], gov: &[u8]) -> Option<Cluster> {
+    if let Some(up) = tunable(policy, gov, b"up_rate_limit_us")
+        && let Some(down) = tunable(policy, gov, b"down_rate_limit_us")
     {
         return Some(Cluster {
             up,
@@ -55,7 +57,11 @@ fn cluster(policy: &[u8]) -> Option<Cluster> {
         });
     }
 
-    tunable(policy, b"rate_limit_us").map(|up| Cluster { up, down: None })
+    tunable(policy, gov, b"rate_limit_us").map(|up| Cluster { up, down: None })
+}
+
+fn cluster(policy: &[u8]) -> Option<Cluster> {
+    from_gov(policy, b"schedutil").or_else(|| from_gov(policy, b"walt"))
 }
 
 fn discover() -> Clusters {

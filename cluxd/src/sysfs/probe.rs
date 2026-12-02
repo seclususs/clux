@@ -8,7 +8,7 @@ use super::path::Path;
 use crate::abi;
 
 const ZONES: &CStr = c"/sys/class/thermal";
-const PRIORITY: [&[u8]; 31] = [
+const PRIORITY: [&[u8]; 34] = [
     b"cpu-1-0-usr",
     b"cpu-1-1-usr",
     b"cpu-1-2-usr",
@@ -40,6 +40,9 @@ const PRIORITY: [&[u8]; 31] = [
     b"tsens_tz_sensor10",
     b"tsens_tz_sensor5",
     b"tsens_tz_sensor0",
+    b"big",
+    b"mid",
+    b"little",
 ];
 const LIKELY: [&[u8]; 3] = [b"cpu", b"soc", b"cluster"];
 const BANNED: [&[u8]; 20] = [
@@ -68,11 +71,22 @@ const ZONE_PREFIX: &[u8] = b"thermal_zone";
 const LIST_CAP: usize = 16384;
 const KIND_CAP: usize = 48;
 const CORE_LIMIT: u32 = 64;
+const TEMP_FLOOR_MILLI: i64 = -100_000;
 
 pub fn read_uint(path: &CStr) -> Option<u64> {
     let mut buf = [0_u8; 24];
     let got = abi::slurp(path, &mut buf).ok()?;
     lexer::uint(buf.get(..got)?)
+}
+
+fn read_temp_ok(path: &CStr) -> bool {
+    let mut buf = [0_u8; 24];
+    let Ok(got) = abi::slurp(path, &mut buf) else {
+        return false;
+    };
+    buf.get(..got)
+        .and_then(lexer::int)
+        .is_some_and(|val| val > TEMP_FLOOR_MILLI)
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -140,7 +154,9 @@ pub fn zone() -> Option<Path<64>> {
             continue;
         };
 
-        best = Some((score, path));
+        if path.cstr().is_some_and(read_temp_ok) {
+            best = Some((score, path));
+        }
     }
 
     best.map(|(_, path)| path)
@@ -187,6 +203,9 @@ mod tests {
     fn priority_beats_heuristics() {
         assert_eq!(rank(b"cpu-1-0-usr"), Some(0));
         assert_eq!(rank(b"CPU-THERMAL"), Some(26));
+        assert_eq!(rank(b"BIG"), Some(31));
+        assert_eq!(rank(b"MID"), Some(32));
+        assert_eq!(rank(b"LITTLE"), Some(33));
         assert_eq!(rank(b"soc_temp0"), Some(PRIORITY.len()));
     }
 

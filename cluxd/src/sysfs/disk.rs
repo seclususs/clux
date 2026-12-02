@@ -7,7 +7,9 @@ use super::lexer;
 use super::path::Path;
 use crate::abi;
 
-const DISKS: [&[u8]; 4] = [b"nvme0n1", b"sda", b"sdb", b"mmcblk0"];
+const DISKS: [&[u8]; 8] = [
+    b"nvme0n1", b"sda", b"sdb", b"sdc", b"sdd", b"sde", b"sdf", b"mmcblk0",
+];
 const SLAVES_CAP: usize = 256;
 const STACK_LIMIT: usize = 4;
 const DATA: &CStr = c"/data";
