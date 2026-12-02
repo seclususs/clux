@@ -18,7 +18,7 @@ Checks: >
     -readability-magic-numbers,
     -readability-identifier-length
 WarningsAsErrors: "*"
-HeaderFilterRegex: '.*/lib/.*\.hpp$'
+HeaderFilterRegex: '.*[\\/]lib[\\/].*\.hpp$'
 FormatStyle: file
 CheckOptions:
     - key: readability-identifier-naming.NamespaceCase
